@@ -1,0 +1,119 @@
+ 
+ **** Category 1 — Correct Questions  ****
+
+~ VPN CORRECT QUESTIONS
+
+How do I fix a VPN connection issue?
+VPN is disconnecting frequently.
+VPN times out after connecting.
+VPN reconnect is not working after sleep.
+What causes VPN Error ERR-1302?
+VPN disconnects during lunch breaks.
+How do I troubleshoot VPN problems?
+Corporate VPN is not connecting.
+VPN gateway refused the connection.
+VPN client keeps reconnecting.
+
+~ PRINTER CORRECT QUESTIONS
+
+Printer is offline.
+Printer is not printing.
+How do I fix printer spooler issues?
+Printer queue is stuck.
+Why is my printer printing blank pages?
+Network printer not found.
+How do I reconnect my office printer?
+
+~ WINDOWS CORRECT QUESTIONS
+
+Windows login is failing.
+How do I reset my Windows password?
+Blue screen after Windows update.
+Windows is running slow.
+Laptop won't boot.
+How do I fix Windows startup problems?
+How do I unlock my Windows account?
+
+~ EMAIL CORRECT QUESTIONS
+
+Outlook is not syncing.
+Cannot send emails.
+Emails are stuck in Outbox.
+Exchange mailbox is full.
+Outlook crashes on startup.
+How do I fix Outlook?
+
+~ WI-FI CORRECT QUESTIONS
+
+WiFi keeps disconnecting.
+Laptop cannot connect to WiFi.
+Internet is slow.
+DNS lookup failed.
+Cannot access websites.
+Network connection is unstable.
+
+~ ACTIVE DIRECTORY CORRECT QUESTIONS
+
+My account is locked.
+Reset Active Directory password.
+Cannot login to domain.
+User account disabled.
+Group policy not updating.
+
+~ OFFICE 365 CORRECT QUESTIONS
+
+Excel keeps crashing.
+Word won't open.
+PowerPoint freezes.
+Office activation failed.
+Teams microphone not working.
+
+~ SOFTWARE INSTALLATION CORRECT QUESTIONS
+
+Software installation failed.
+Application won't launch.
+Unable to install Chrome.
+Installer gives error.
+Permission denied during installation.
+
+
+
+
+ *****  Category 2 — Ambiguous Questions  ****
+
+My laptop is slow.
+Everything is broken.
+Nothing works.
+Help me.
+I cannot connect.
+My PC is acting weird.
+Something happened after yesterday.
+My computer freezes.
+Network is unstable.
+The application keeps crashing.
+
+
+
+
+ *****  Category 3 — Incorrect Questions  ****
+
+~ Programming
+     
+What is an array?
+Explain linked list.
+Difference between stack and queue.
+What is binary search?
+Explain Python decorators.
+How do hash maps work?
+Write a C++ program.
+Explain recursion.
+
+~ General Knowledge
+
+Who is Narendra Modi?
+Who won the FIFA World Cup?
+Capital of Japan?
+Tell me about Mars.
+History of India.
+Largest ocean.
+Weather today.

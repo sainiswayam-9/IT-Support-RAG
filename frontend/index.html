@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IT Support RAG Assistant</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main class="app-shell">
+    <section class="chat-card" aria-label="IT Support RAG Assistant">
+      <header class="hero">
+        <p class="eyebrow">IT Support RAG Assistant</p>
+        <h1>Ask any IT support question.</h1>
+        <p class="subtitle">Clean, simple, and connected directly to your FastAPI backend.</p>
+      </header>
+
+      <section class="composer" aria-label="Question input">
+        <label class="sr-only" for="questionInput">Enter your IT issue</label>
+        <textarea
+          id="questionInput"
+          rows="4"
+          placeholder="Enter your IT issue..."
+        ></textarea>
+
+        <div class="actions">
+          <button id="askButton" class="primary-btn" type="button">Ask</button>
+          <span id="statusText" class="status-text" aria-live="polite"></span>
+        </div>
+      </section>
+
+      <section id="errorBox" class="error-box hidden" role="alert"></section>
+
+      <section id="resultSection" class="result-section hidden" aria-label="Answer result">
+        <div class="result-head">
+          <p class="section-label">Conversation</p>
+        </div>
+
+        <article class="message-row user-row">
+          <div class="message-bubble user-bubble">
+            <span class="message-label">👤 You</span>
+            <p id="questionOutput" class="message-text"></p>
+          </div>
+        </article>
+
+        <article class="message-row assistant-row">
+          <div class="message-bubble assistant-bubble">
+            <span class="message-label">🤖 Assistant</span>
+            <div id="answerOutput" class="message-text markdown-output"></div>
+
+            <div class="meta-grid">
+              <div class="meta-card">
+                <span class="meta-title">Response Time</span>
+                <strong id="responseTimeOutput">-</strong>
+              </div>
+              <div class="meta-card">
+                <span class="meta-title">Total Sources</span>
+                <strong id="totalSourcesOutput">-</strong>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <section class="sources-section">
+          <div class="result-head sources-head">
+            <p class="section-label">Sources</p>
+          </div>
+          <div id="sourcesOutput" class="sources-grid"></div>
+        </section>
+      </section>
+    </section>
+  </main>
+
+  <script src="script.js"></script>
+</body>
+</html>
