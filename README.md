@@ -1,194 +1,206 @@
 # IT Support RAG API (Version 2)
 
-## Overview
-IT Support RAG API is a production-style Retrieval-Augmented Generation (RAG) backend built using FastAPI, Qdrant, Hugging Face Embeddings, and Ollama. It retrieves relevant IT support tickets from a vector database and generates context-aware answers using a local LLM.
+[GitHub repository](https://github.com/sainiswayam-9/IT-Support-RAG)
+
+Help-desk agents and employees troubleshooting a recurring IT issue often have to search old tickets for a fix. The current symptom may be worded differently from the original ticket, and a useful resolution can be buried in a long entry. IT Support RAG indexes solved tickets for semantic search, then gives a local language model the retrieved excerpts to turn into troubleshooting steps. The API and browser UI show the source tickets so readers can inspect the evidence behind the answer.
+
+## Features and stack
+
+- **CSV knowledge base.** pandas loads one LlamaIndex document per ticket. LlamaIndex splits the documents into chunks and indexes their embeddings in Qdrant. Startup reuses an existing collection, and `POST /reindex` rebuilds it from the CSV.
+- **Local retrieval and generation.** The default Hugging Face embedding model is `BAAI/bge-small-en-v1.5`. Qdrant retrieves relevant chunks by cosine similarity, and Ollama runs `qwen2.5:1.5b` by default to generate an answer.
+- **API and browser UI.** FastAPI and Uvicorn expose JSON answers, a plain-text stream, health and stats endpoints, and Swagger UI. The tracked frontend uses HTML, CSS, and vanilla JavaScript to show the answer, timing, and source cards.
+- **Logging.** The service writes INFO logs to the console and `rag.log` in the current directory.
+
+See the [Python dependency manifest](requirements.txt), [bundled ticket CSV](data/solutions.csv), and [sample questions](que.txt).
 
 ## Architecture
-```text
-User
-  ↓
-FastAPI
-  ↓
-Embedding Model (BAAI/bge-small-en-v1.5)
-  ↓
-Qdrant Vector Search
-  ↓
-Top-K Relevant Documents
-  ↓
-Custom Prompt
-  ↓
-Ollama (Qwen2.5:1.5B)
-  ↓
-Generated Answer
+
+```mermaid
+flowchart LR
+    Browser["Static browser UI"] -->|POST /query| API["FastAPI API"]
+    Client["Swagger UI or HTTP client"] --> API
+    API --> Engine["LlamaIndex RAG engine"]
+    CSV["Solved tickets CSV"] -->|pandas reads on index build| Engine
+    Engine -->|Split tickets into chunks| Split["SentenceSplitter"]
+    Engine -->|Embed chunks and questions| Emb["Hugging Face embedding model"]
+    Engine <-->|Store chunks and search vectors| DB[("Qdrant collection")]
+    Engine <-->|Send question and context, receive answer| LLM["Ollama generation model"]
+    API --> Logs["Console and rag.log"]
 ```
 
-## Tech Stack
-- FastAPI
-- Ollama
-- Qwen2.5:1.5B
-- Hugging Face Embeddings (BAAI/bge-small-en-v1.5)
-- Qdrant
-- LlamaIndex
-- Docker
-- Pandas
-- Python
+- The **browser UI** calls `POST /query` and renders the returned answer and source cards. Swagger UI and other HTTP clients can use all API routes.
+- The **FastAPI API** validates requests, initializes the RAG engine at startup, and returns JSON or plain text.
+- The **RAG engine** coordinates ingestion and retrieval through LlamaIndex. pandas reads CSV rows, and `SentenceSplitter` breaks the resulting documents into overlapping chunks.
+- The **embedding model** converts both ticket chunks and questions into compatible vectors. **Qdrant** stores vectors and chunk payloads with ticket metadata, then ranks candidates by cosine similarity.
+- **Ollama** generates text from the question and retrieved context. The **logger** records startup, errors, question text, and timing.
 
-## Features (Version 2)
-- Local RAG Pipeline
-- Qdrant Vector Database
-- Hugging Face Embeddings
-- Ollama Local LLM
-- Collection Reuse
-- Automatic CSV Indexing
-- Reindex Endpoint
-- Streaming Endpoint
-- Custom Prompt
-- Logging
-- Health Endpoint
-- Stats Endpoint
-- Swagger UI
+## Document ingestion and reindexing
 
-## Project Structure
-```text
-RAG_V2/
-├── data/
-│   └── solutions.csv
-├── config.py
-├── logger.py
-├── prompts.py
-├── rag_engine.py
-├── main.py
-├── requirements.txt
-├── README.md
-└── .env
+```mermaid
+flowchart TD
+    Boot["API startup"] --> Init["Load model settings and connect to Qdrant"]
+    Reindex["POST /reindex"] --> Delete["Delete the configured collection if present"]
+    Delete -->|Success or collection absent| Init
+    Delete -->|Deletion fails| Fail["Startup fails or /reindex returns HTTP 500"]
+    Init --> Exists{"Configured collection found?"}
+    Exists -->|Yes| Reuse["Load index from existing Qdrant collection"]
+    Exists -->|No| Create["Create a 384-dimensional cosine collection"]
+    Create --> Read["Read DATA_PATH with pandas"]
+    Read --> Docs["Build one LlamaIndex document per row with ticket metadata"]
+    Docs --> Split["Split by sentence with configured size and overlap"]
+    Split --> Embed["Embed each chunk using EMBEDDING_MODEL"]
+    Embed --> Upsert["Index vectors, chunk text, and metadata in Qdrant"]
+    Reuse --> Ready["Create query engine with TOP_K and the QA prompt"]
+    Upsert --> Ready
+    Init -->|Initialization error| Fail
+    Create -->|Qdrant cannot create collection| Fail
+    Read -->|Unreadable CSV| Fail
+    Docs -->|Required column missing| Fail
+    Split -->|Chunking fails| Fail
+    Embed -->|Embedding fails| Fail
+    Upsert -->|Index write fails| Fail
+    Reuse -->|Existing index cannot load| Fail
 ```
 
-## API Endpoints
+The CSV must include `ticket_id`, `subject`, `description`, `resolution`, `solution`, `category`, `priority`, `status`, and `tags`. Each row becomes a document containing its ID, subject, description, resolution, and solution. The document carries `ticket_id`, `subject`, `category`, `priority`, `status`, and `tags` as metadata. Chunks inherit the ticket metadata, so one ticket can appear more than once in query sources.
 
-| Method | Endpoint | Purpose |
-|--------|----------|---------|
-| GET | / | Home |
-| GET | /health | Health Check |
-| GET | /stats | Statistics |
-| POST | /query | Ask Questions |
-| POST | /stream | Streaming Responses |
-| POST | /reindex | Rebuild Knowledge Base |
+Startup checks whether a collection by that name exists before deciding to ingest. A failed collection listing is logged and treated as a miss. The service creates the collection before reading the CSV, so an indexing failure can leave an empty or incomplete collection that startup will subsequently reuse. After fixing the cause, initialize a fresh `COLLECTION_NAME` or reindex a disposable development collection. `POST /reindex` deletes the old collection before rebuilding, so a failed rebuild can leave the previous index unavailable.
 
-## Environment Variables
+## Query answering
 
-```env
-QDRANT_URL=http://localhost:6333
+```mermaid
+flowchart TD
+    Request["Send question to /query or /stream"] --> Validate{"Valid JSON body with a string question?"}
+    Validate -->|No| BadInput["HTTP 422 validation error"]
+    Validate -->|Yes| Query["Embed question with EMBEDDING_MODEL"]
+    Query --> Retrieve["Search Qdrant by cosine similarity for TOP_K chunks"]
+    Retrieve --> Results{"Any chunks returned?"}
+    Results -->|Yes| Prompt["Pass context and question through QA_PROMPT"]
+    Prompt --> Generate["Ollama generates answer or follows the insufficient-context instruction"]
+    Results -->|No| Empty["LlamaIndex supplies its empty response and an empty source list"]
+    Generate --> Format{"Requested route"}
+    Empty --> Format
+    Format -->|POST /query| JSON["Return answer, elapsed seconds, source count, and ticket snippets"]
+    Format -->|POST /stream| Stream["Split complete answer on whitespace and yield text words"]
+    Query -->|Embedding failure| Error["Query returns HTTP 500 or stream can terminate early"]
+    Retrieve -->|Qdrant failure| Error
+    Generate -->|Ollama failure| Error
+```
+
+The prompt asks for numbered troubleshooting steps grounded in the retrieved context. It asks the model to reply `I couldn't find relevant information in the knowledge base.` when the context does not answer the question. LlamaIndex handles an empty retrieval separately. Its empty-answer text depends on the installed version, while the API returns `total_sources: 0` with an empty `sources` array. The frontend displays **No sources returned** for that case.
+
+`POST /query` returns source entries alongside the answer. Each entry has `ticket_id`, `subject`, `category`, `priority`, `status`, `tags`, and a `snippet` truncated to 250 characters plus an ellipsis when needed. The list is per chunk and gives ticket provenance. The answer text has no inline citation markers. Retrieval uses dense similarity without a reranker or minimum relevance threshold, so an unrelated question can still have returned sources. `POST /stream` sends only the already-generated answer in word-sized pieces.
+
+## Local setup
+
+Use Python 3.10 with `pip`, a running local Ollama service, and a Qdrant server. The Qdrant example uses Docker with its engine running. Allow network access on first setup to install dependencies, download the Hugging Face embedding weights, and pull the Ollama model.
+
+From the repository root, create a virtual environment and install dependencies. In Windows PowerShell run the following.
+
+```powershell
+py -3.10 -m venv venv
+.\venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+```
+
+On macOS or Linux with Python 3.10 available, use `python3.10 -m venv venv`, then `source venv/bin/activate` and the same install command. The manifest lists unpinned dependencies.
+
+If you already have a local Qdrant container named `qdrant`, start it with `docker start qdrant`. For a fresh local instance, use the following command. It binds the HTTP port to loopback and keeps collection data in a named volume. [Qdrant installation guide](https://qdrant.tech/documentation/operations/installation/)
+
+```sh
+docker run -d --name qdrant -p 127.0.0.1:6333:6333 -v it-support-rag-qdrant:/qdrant/storage qdrant/qdrant
+```
+
+Start Ollama with `ollama serve` in a separate terminal if the service is not already running. In the project terminal, pull the configured generation model. [Ollama CLI reference](https://docs.ollama.com/cli)
+
+```sh
+ollama pull qwen2.5:1.5b
+```
+
+Create `.env` in the repository root with these local example values. `QDRANT_URL`, `COLLECTION_NAME`, and `DATA_PATH` have no defaults in the project. Use a dedicated collection for this checkout. Run from the repository root so the relative CSV path resolves correctly.
+
+```dotenv
+QDRANT_URL=http://127.0.0.1:6333
 COLLECTION_NAME=it_knowledge_base
 DATA_PATH=data/solutions.csv
-
 EMBEDDING_MODEL=BAAI/bge-small-en-v1.5
 LLM_MODEL=qwen2.5:1.5b
-
 CHUNK_SIZE=512
 CHUNK_OVERLAP=50
 TOP_K=5
-
 LOG_LEVEL=INFO
 ```
 
-## Run
+| Variable | Meaning |
+| --- | --- |
+| `QDRANT_URL` | Qdrant HTTP endpoint. The application supplies only the URL to `QdrantClient`. |
+| `COLLECTION_NAME` | Qdrant collection used for startup, retrieval, and reindexing. |
+| `DATA_PATH` | CSV path read when a new index is built. |
+| `EMBEDDING_MODEL` | Defaults to `BAAI/bge-small-en-v1.5`. The code creates collections with a fixed vector size of 384. Any replacement must produce 384-dimensional vectors and requires a fresh index with that model. |
+| `LLM_MODEL` | Defaults to `qwen2.5:1.5b`. Pull the selected model into Ollama before querying. The integration uses Ollama's default local endpoint and a 120-second request timeout. |
+| `CHUNK_SIZE`, `CHUNK_OVERLAP` | Default to 512 and 50 tokens, respectively. Rebuild after changing chunk parameters to apply them to stored chunks. |
+| `TOP_K` | Defaults to five retrieved chunks. |
+| `LOG_LEVEL` | Parsed with a default of `INFO`. The logger currently sets `INFO` directly. |
 
-```bash
-py -3.10 -m venv venv
-venv\Scripts\activate
-pip install -r requirements.txt
-docker start qdrant
-ollama serve
-uvicorn main:app --reload
+Start the API from the project root and wait for `Application Ready.` in the log. Open [Swagger UI](http://127.0.0.1:8000/docs) to make requests interactively.
+
+```sh
+python -m uvicorn main:app --host 127.0.0.1 --port 8000
 ```
 
-Open:
-http://127.0.0.1:8000/docs
+Local verification used an existing Python 3.10 environment, a native Qdrant process, and the cached default embedding model. A clean dependency install, the Docker command, and the default Ollama model download still need a local run.
 
-## Workflow
+## API quickstart and smoke test
 
-1. User asks a question.
-2. Embedding is generated.
-3. Qdrant retrieves relevant tickets.
-4. Context is inserted into a custom prompt.
-5. Ollama generates the answer.
-6. API returns the answer and supporting sources.
+| Method and path | Behavior |
+| --- | --- |
+| `GET /` | API name, version, and running status. |
+| `GET /health` | Liveness response. It does not probe Qdrant or Ollama. |
+| `GET /stats` | Configured collection, models, chunk settings, `top_k`, and number of CSV documents loaded into this process. |
+| `POST /query` | JSON answer, elapsed seconds, source count, and source entries. |
+| `POST /stream` | Plain-text word stream from the completed answer. |
+| `POST /reindex` | Deletes the configured collection if present and builds it again. |
 
-# Version 3 Roadmap
+There is no automated test suite in the repository. With the API running, run the following checks in PowerShell. The health response should report `healthy`. The query response should contain `question`, `answer`, `response_time`, `total_sources`, and `sources`. The stream shows the answer as plain text. The same requests can be sent through Swagger UI.
 
-## Retrieval
-- Hybrid Search
-- Cross-Encoder Reranking
-- Metadata Filters
-- Confidence Scores
+```powershell
+$api = 'http://127.0.0.1:8000'
+$body = @{ question = 'How do I fix a VPN connection issue?' } | ConvertTo-Json -Compress
+Invoke-RestMethod "$api/health"
+Invoke-RestMethod "$api/stats"
+Invoke-RestMethod "$api/query" -Method Post -ContentType 'application/json' -Body $body | ConvertTo-Json -Depth 6
+Invoke-RestMethod "$api/stream" -Method Post -ContentType 'application/json' -Body $body
+```
 
-## LLM
-- Conversation Memory
-- Better Prompt Engineering
-- Structured JSON Output
-- Source Citations
+To check reindexing, use a disposable collection. Run `Invoke-RestMethod "$api/reindex" -Method Post`, confirm the success message, then repeat the stats and query requests. After an API restart using the same collection, retrieval should still work. `total_documents` can be zero on that restart because the process reused the index without rereading CSV rows.
 
-## Performance
-- Embedding Cache
-- Response Cache
-- Async Processing
-- Batch Indexing
+## Browser quickstart
 
-## Production
-- Docker Compose
-- JWT Authentication
-- Monitoring & Metrics
-- CI/CD
-- Unit Tests
+With the API running, serve the [tracked frontend](frontend/index.html) from another terminal in the repository root. No frontend build step is required.
 
-## User Experience
-- Chat UI
-- File Upload
-- Conversation History
-- Admin Dashboard
+```sh
+python -m http.server 5500 --bind 127.0.0.1 --directory frontend
+```
+
+Open the [browser UI](http://127.0.0.1:5500), enter the VPN question above, and choose **Ask**. The page displays the answer, response time, source count, and ticket cards. The API URL is set to `http://127.0.0.1:8000/query` in [frontend/script.js](frontend/script.js). To use a different backend address, update that constant.
+
+<p align="center">
+  <img src="pics/Screenshot%202026-07-04%20011604.png" alt="IT Support RAG browser preview 1" width="31%" />
+  <img src="pics/Screenshot%202026-07-04%20011614.png" alt="IT Support RAG browser preview 2" width="31%" />
+  <img src="pics/Screenshot%202026-07-04%20011625.png" alt="IT Support RAG browser preview 3" width="31%" />
+</p>
+
+## Troubleshooting and limits
+
+- **API fails at startup.** Check `QDRANT_URL`, the collection name, and the CSV path and headers. A failed embedding download also stops startup. If Qdrant already has a collection created by a failed import, use a new name or rebuild the disposable collection after correcting the error.
+- **Health passes but queries fail.** Check `ollama list` for the exact `LLM_MODEL` tag and confirm Ollama is running locally. Check `rag.log` for generation or Qdrant errors.
+- **Ollama reports an out-of-memory error.** The project exposes `LLM_MODEL` but has no setting for the model's context window. Use a model that fits your available memory. In the installed LlamaIndex Ollama integration, the model's reported context length controls the requested context size.
+- **Queries return stale tickets or vector errors after a config change.** Startup reuses an existing collection. Use a new collection or reindex after changing the dataset, model, or chunk settings. Changing the embedding size away from 384 also requires a code change.
+- **The browser reports an error.** Verify the API responds at `127.0.0.1:8000`, and inspect `/query` in Swagger UI or check the server logs.
+- **Local development access.** The API has no authentication and uses wildcard CORS. It logs question text, and source entries can expose ticket contents. Keep it on loopback and use sanitized CSV data for local testing.
+
+The API routes are in [main.py](main.py), ingestion and retrieval are in [rag_engine.py](rag_engine.py), and model and storage settings are in [config.py](config.py). See [prompts.py](prompts.py) for the answer template and [logger.py](logger.py) for logging behavior.
 
 ## Author
 
 Swayam Saini
-
-Built with FastAPI, Qdrant, Hugging Face Embeddings, and Ollama.
-
-## Frontend
-
-The simple HTML, CSS, and JavaScript frontend now lives in [frontend](frontend).
-
-### Preview
-
-<p align="center">
-  <img src="pics/Screenshot%202026-07-04%20011604.png" alt="Web app preview 1" width="31%" />
-  <img src="pics/Screenshot%202026-07-04%20011614.png" alt="Web app preview 2" width="31%" />
-  <img src="pics/Screenshot%202026-07-04%20011625.png" alt="Web app preview 3" width="31%" />
-</p>
-
-### Start and Open in Browser
-
-From the project root, run:
-
-```bash
-cd frontend
-py -m http.server 5500
-```
-
-Then open this address in your browser:
-
-```text
-http://127.0.0.1:5500
-```
-
-If you want to open the page automatically on Windows, run this in a second terminal after starting the server:
-
-```bash
-start http://127.0.0.1:5500
-```
-
-The frontend connects to the FastAPI backend at:
-
-```text
-http://127.0.0.1:8000/query
-```
-
