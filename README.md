@@ -2,16 +2,30 @@
 
 [GitHub repository](https://github.com/sainiswayam-9/IT-Support-RAG)
 
-Help-desk agents and employees troubleshooting a recurring IT issue often have to search old tickets for a fix. The current symptom may be worded differently from the original ticket, and a useful resolution can be buried in a long entry. IT Support RAG indexes solved tickets for semantic search, then gives a local language model the retrieved excerpts to turn into troubleshooting steps. The API and browser UI show the source tickets so readers can inspect the evidence behind the answer.
+## Problem statement
 
-## Features and stack
+When a VPN connection drops or a login fails, a help-desk agent needs a troubleshooting step they can try and a ticket they can refer to. Past resolutions may already contain the fix, but a keyword search can miss tickets that describe the same symptom differently. Even when it finds the right ticket, the agent still has to sift through the full thread to see what worked.
 
-- **CSV knowledge base.** pandas loads one LlamaIndex document per ticket. LlamaIndex splits the documents into chunks and indexes their embeddings in Qdrant. Startup reuses an existing collection, and `POST /reindex` rebuilds it from the CSV.
-- **Local retrieval and generation.** The default Hugging Face embedding model is `BAAI/bge-small-en-v1.5`. Qdrant retrieves relevant chunks by cosine similarity, and Ollama runs `qwen2.5:1.5b` by default to generate an answer.
-- **API and browser UI.** FastAPI and Uvicorn expose JSON answers, a plain-text stream, health and stats endpoints, and Swagger UI. The tracked frontend uses HTML, CSS, and vanilla JavaScript to show the answer, timing, and source cards.
-- **Logging.** The service writes INFO logs to the console and `rag.log` in the current directory.
+IT Support RAG indexes solved tickets by meaning and retrieves the most relevant excerpts for a new question. A local language model uses those excerpts to draft numbered troubleshooting steps. The API and browser UI include ticket IDs and snippets so agents can review the original evidence before applying the suggested fix.
+
+## Tech stack
+
+| Layer | Technology | How it is used |
+| --- | --- | --- |
+| API | ![Python](https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white) ![FastAPI](https://img.shields.io/badge/FastAPI-00796B?style=flat-square&logo=fastapi&logoColor=white) | FastAPI runs on Uvicorn and exposes the query, streaming, reindex, and diagnostics endpoints. |
+| Ingestion and retrieval | ![pandas](https://img.shields.io/badge/pandas-150458?style=flat-square&logo=pandas&logoColor=white) ![Qdrant](https://img.shields.io/badge/Qdrant-A81848?style=flat-square&logo=qdrant&logoColor=white) | pandas reads the ticket CSV. LlamaIndex chunks the records, builds the retrieval pipeline, and searches Qdrant by cosine similarity. |
+| Embeddings | ![Hugging Face](https://img.shields.io/badge/Hugging%20Face-FFD54A?style=flat-square&logo=huggingface&logoColor=black) | `BAAI/bge-small-en-v1.5` embeds ticket chunks and incoming questions by default. |
+| Answer generation | ![Ollama](https://img.shields.io/badge/Ollama-30363D?style=flat-square&logo=ollama&logoColor=white) ![Qwen](https://img.shields.io/badge/Qwen-5140A8?style=flat-square&logo=qwen&logoColor=white) | Ollama runs `qwen2.5:1.5b` by default and generates answers from the question and retrieved ticket context. |
+| Browser UI | ![HTML5](https://img.shields.io/badge/HTML5-AD341B?style=flat-square&logo=html5&logoColor=white) ![CSS](https://img.shields.io/badge/CSS-6234A0?style=flat-square&logo=css&logoColor=white) ![JavaScript](https://img.shields.io/badge/JavaScript-F7DF1E?style=flat-square&logo=javascript&logoColor=black) | A static web page calls the query API and displays the answer, response time, and ticket sources. |
 
 See the [Python dependency manifest](requirements.txt), [bundled ticket CSV](data/solutions.csv), and [sample questions](que.txt).
+
+## Features
+
+- **CSV knowledge base.** pandas loads one LlamaIndex document per ticket. LlamaIndex splits the documents into chunks and indexes their embeddings in Qdrant. Startup reuses an existing collection, and `POST /reindex` rebuilds it from the CSV.
+- **Local retrieval and generation.** Qdrant retrieves relevant chunks by cosine similarity. Ollama runs a local generation model to answer from the retrieved context.
+- **API and browser UI.** FastAPI and Uvicorn expose JSON answers, a plain-text stream, health and stats endpoints, and Swagger UI. The tracked frontend shows the answer, timing, and source cards.
+- **Logging.** The service writes INFO logs to the console and `rag.log` in the current directory.
 
 ## Architecture
 
